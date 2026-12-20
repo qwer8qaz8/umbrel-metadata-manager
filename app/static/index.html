@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Metadata Manager — Umbrel</title>
+  <style>
+    :root { --bg:#0b0f17; --card:#131a26; --border:#233047; --text:#e6edf7; --muted:#8b9bb4; --accent:#4f8cff; --ok:#22c55e; --warn:#f59e0b; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--border); background:#0e1420; flex-wrap:wrap; gap:12px; }
+    h1 { margin:0; font-size:20px; }
+    .sub { color:var(--muted); font-size:13px; }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; }
+    button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; font-size:13px; }
+    button.sec { background:#1e293b; border:1px solid var(--border); color:var(--text); }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    main { max-width:1200px; margin:0 auto; padding:20px 24px; }
+    .bar { display:flex; gap:10px; margin-bottom:18px; flex-wrap:wrap; }
+    input, select, textarea { background:#0e1420; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 12px; font-size:14px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+    .badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; background:#1e293b; color:var(--muted); }
+    .badge.ok { background:rgba(34,197,94,.15); color:var(--ok); }
+    .badge.warn { background:rgba(245,158,11,.15); color:var(--warn); }
+    .modal { position:fixed; inset:0; background:rgba(0,0,0,.72); display:none; align-items:center; justify-content:center; padding:20px; z-index:50; }
+    .modal.open { display:flex; }
+    .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; width:100%; max-width:760px; max-height:90vh; overflow:auto; padding:20px; }
+    .result { display:flex; gap:12px; padding:10px; border:1px solid var(--border); border-radius:10px; margin-top:10px; align-items:flex-start; }
+    .result img { width:64px; height:96px; object-fit:cover; border-radius:6px; background:#0b0f17; flex-shrink:0; }
+    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Metadata Manager</h1>
+      <div class="sub" id="statusLine">Loading library...</div>
+    </div>
+    <div class="actions">
+      <button class="sec" onclick="refreshJellyfin()">Refresh Jellyfin</button>
+      <button class="sec" onclick="openSettings()">Settings</button>
+      <button onclick="loadLibrary()">Rescan Folders</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="bar">
+      <input id="filterInput" placeholder="Filter titles..." oninput="renderLibrary()" style="flex:1;min-width:200px" />
+      <select id="catFilter" onchange="renderLibrary()">
+        <option value="">All Categories</option>
+        <option value="Movies">Movies</option>
+        <option value="TV">TV</option>
+        <option value="Music">Music</option>
+        <option value="Home Videos">Home Videos</option>
+      </select>
+    </div>
+    <div class="grid" id="libraryGrid"></div>
+  </main>
+
+  <div class="modal" id="matchModal">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+        <strong id="modalTitle">Match Metadata</strong>
+        <button class="sec" onclick="closeModal('matchModal')">Close</button>
+      </div>
+      <div class="row" style="margin-bottom:10px;">
+        <input id="searchQuery" style="flex:1" placeholder="Search TMDb, TVMaze, MusicBrainz, iTunes..." />
+        <select id="searchType">
+          <option value="movie">Movie</option>
+          <option value="tv">TV Show</option>
+          <option value="music">Music</option>
+        </select>
+        <button onclick="runSearch()">Search</button>
+      </div>
+      <div id="probeInfo" class="sub" style="margin-bottom:10px;"></div>
+      <div id="searchResults"></div>
+    </div>
+  </div>
+
+  <div class="modal" id="settingsModal">
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+        <strong>Integrations & Settings</strong>
+        <button class="sec" onclick="closeModal('settingsModal')">Close</button>
+      </div>
+      <div style="display:grid;gap:10px;">
+        <label>Media Directory <input id="sMediaDir" style="width:100%" /></label>
+        <label>DiscVault URL <input id="sDiscVault" style="width:100%" /></label>
+        <label>Jellyfin URL <input id="sJellyfinUrl" style="width:100%" /></label>
+        <label>Jellyfin API Key <input id="sJellyfinKey" type="password" placeholder="(leave blank to keep existing)" style="width:100%" /></label>
+        <label>TMDb API Key (optional, TVMaze/MusicBrainz/iTunes work without a key) <input id="sTmdbKey" type="password" placeholder="(leave blank to keep existing)" style="width:100%" /></label>
+        <button onclick="saveSettings()">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+let items = [];
+let activeItem = null;
+
+async function loadLibrary() {
+  const [libRes, dvRes] = await Promise.all([
+    fetch('/api/library').then(r => r.json()),
+    fetch('/api/discvault').then(r => r.json()).catch(() => ({}))
+  ]);
+  items = libRes.items || [];
+  const dvText = dvRes.state ? ` • DiscVault: ${dvRes.state}${dvRes.disc_title ? ' (' + dvRes.disc_title + ')' : ''}` : '';
+  document.getElementById('statusLine').textContent = `${items.length} media folders in ${libRes.media_dir}${dvText}`;
+  renderLibrary();
+}
+
+function renderLibrary() {
+  const q = document.getElementById('filterInput').value.toLowerCase();
+  const cat = document.getElementById('catFilter').value;
+  const grid = document.getElementById('libraryGrid');
+  const filtered = items.filter(i => (!cat || i.category === cat) && i.folder_name.toLowerCase().includes(q));
+  if (!filtered.length) {
+    grid.innerHTML = '<div class="sub">No matching folders found yet.</div>';
+    return;
+  }
+  grid.innerHTML = filtered.map(i => `
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <span class="badge">${i.category}</span>
+        <span class="sub">${i.size_mb} MB</span>
+      </div>
+      <strong>${escapeHtml(i.folder_name)}</strong>
+      <div class="sub">${i.files.map(escapeHtml).join(', ')}</div>
+      <div class="row">
+        <span class="badge ${i.has_nfo ? 'ok' : 'warn'}">${i.has_nfo ? 'NFO Ready' : 'No NFO'}</span>
+        <span class="badge ${i.has_poster ? 'ok' : 'warn'}">${i.has_poster ? 'Poster Ready' : 'No Poster'}</span>
+      </div>
+      <button onclick='openMatch(${JSON.stringify(i).replace(/'/g, "&#39;")})'>Search & Fix Metadata</button>
+    </div>
+  `).join('');
+}
+
+async function openMatch(item) {
+  activeItem = item;
+  document.getElementById('modalTitle').textContent = `Match: ${item.folder_name}`;
+  document.getElementById('searchQuery').value = item.folder_name.replace(/\(\d{4}\)/g, '').trim();
+  document.getElementById('searchType').value = item.media_type === 'home_video' ? 'movie' : item.media_type;
+  document.getElementById('searchResults').innerHTML = '';
+  document.getElementById('probeInfo').textContent = 'Inspecting streams...';
+  document.getElementById('matchModal').classList.add('open');
+  runSearch();
+  const probe = await fetch(`/api/probe?item_id=${encodeURIComponent(item.id)}`).then(r => r.json()).catch(() => ({}));
+  const st = probe.streams || {};
+  document.getElementById('probeInfo').textContent = st.resolution
+    ? `${probe.file}: ${st.resolution} (${st.video_codec}) • ${(st.audio_tracks || []).length} audio • ${(st.subtitle_tracks || []).length} subtitle tracks`
+    : 'Stream details unavailable';
+}
+
+async function runSearch() {
+  const q = document.getElementById('searchQuery').value.trim();
+  const media_type = document.getElementById('searchType').value;
+  if (!q) return;
+  const el = document.getElementById('searchResults');
+  el.innerHTML = '<div class="sub">Searching databases...</div>';
+  const data = await fetch(`/api/search?q=${encodeURIComponent(q)}&media_type=${encodeURIComponent(media_type)}`).then(r => r.json());
+  const results = data.results || [];
+  if (!results.length) {
+    el.innerHTML = '<div class="sub">No matches found. Try editing the search text.</div>';
+    return;
+  }
+  el.innerHTML = results.map(r => `
+    <div class="result">
+      ${r.poster_url ? `<img src="${escapeHtml(r.poster_url)}" alt="" />` : '<div style="width:64px;height:96px;background:#0b0f17;border-radius:6px;"></div>'}
+      <div style="flex:1;">
+        <div class="row" style="justify-content:space-between;">
+          <strong>${escapeHtml(r.title)} ${r.year ? '(' + escapeHtml(r.year) + ')' : ''}</strong>
+          <span class="badge">${escapeHtml(r.source)}</span>
+        </div>
+        ${r.artist ? `<div class="sub">${escapeHtml(r.artist)}</div>` : ''}
+        <div class="sub" style="margin:6px 0;">${escapeHtml((r.overview || '').slice(0, 180))}</div>
+        <button onclick='applyMatch(${JSON.stringify(r).replace(/'/g, "&#39;")})'>Apply NFO, Poster & Rename</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function applyMatch(r) {
+  if (!activeItem) return;
+  const res = await fetch('/api/apply', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      item_id: activeItem.id,
+      title: r.title,
+      year: r.year || '',
+      overview: r.overview || '',
+      artist: r.artist || '',
+      poster_url: r.poster_url || '',
+      source: r.source || '',
+      source_id: r.id || '',
+      rename_folder: true
+    })
+  }).then(x => x.json());
+  if (res.ok) {
+    closeModal('matchModal');
+    await loadLibrary();
+  }
+}
+
+async function openSettings() {
+  const s = await fetch('/api/settings').then(r => r.json());
+  document.getElementById('sMediaDir').value = s.media_dir || '';
+  document.getElementById('sDiscVault').value = s.discvault_url || '';
+  document.getElementById('sJellyfinUrl').value = s.jellyfin_url || '';
+  document.getElementById('sJellyfinKey').value = '';
+  document.getElementById('sTmdbKey').value = '';
+  document.getElementById('settingsModal').classList.add('open');
+}
+
+async function saveSettings() {
+  const payload = {
+    media_dir: document.getElementById('sMediaDir').value,
+    discvault_url: document.getElementById('sDiscVault').value,
+    jellyfin_url: document.getElementById('sJellyfinUrl').value,
+  };
+  const jk = document.getElementById('sJellyfinKey').value.trim();
+  const tk = document.getElementById('sTmdbKey').value.trim();
+  if (jk) payload.jellyfin_api_key = jk;
+  if (tk) payload.tmdb_api_key = tk;
+  await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  closeModal('settingsModal');
+  loadLibrary();
+}
+
+async function refreshJellyfin() {
+  const r = await fetch('/api/jellyfin/refresh', { method: 'POST' });
+  alert(r.ok ? 'Jellyfin library scan triggered!' : 'Set your Jellyfin API key in Settings first.');
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+loadLibrary();
+</script>
+</body>
+</html>

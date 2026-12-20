@@ -1,0 +1,19 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: qwer-metadata-manager_web_1
+      APP_PORT: 8385
+
+  web:
+    image: ghcr.io/qwer8qaz8/metadata-manager:latest
+    restart: on-failure
+    environment:
+      - MEDIA_DIR=/media
+      - CONFIG_DIR=/data
+      - DISCVAULT_URL=http://192.168.86.25:8383
+      - JELLYFIN_URL=http://192.168.86.25:8096
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${UMBREL_ROOT}/home/Downloads/DiscVault:/media
