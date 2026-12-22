@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -57,6 +58,7 @@ async def _drop_watcher_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    os.umask(0)
     task = asyncio.create_task(_drop_watcher_loop())
     try:
         yield
