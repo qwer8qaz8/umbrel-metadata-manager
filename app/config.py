@@ -7,6 +7,8 @@ from pathlib import Path
 @dataclass
 class Settings:
     media_dir: str = os.environ.get("MEDIA_DIR", "/media")
+    drop_dir: str = os.environ.get("DROP_DIR", "/drop")
+    auto_organize: bool = os.environ.get("AUTO_ORGANIZE", "true").lower() == "true"
     discvault_url: str = os.environ.get("DISCVAULT_URL", "http://192.168.86.25:8383")
     jellyfin_url: str = os.environ.get("JELLYFIN_URL", "http://192.168.86.25:8096")
     jellyfin_api_key: str = os.environ.get("JELLYFIN_API_KEY", "")

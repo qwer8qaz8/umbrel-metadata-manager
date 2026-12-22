@@ -2,7 +2,7 @@ manifestVersion: 1
 id: qwer-metadata-manager
 category: media
 name: Metadata Manager
-version: "1.0.1"
+version: "1.1.0"
 icon: https://raw.githubusercontent.com/qwer8qaz8/umbrel-metadata-manager/main/qwer-metadata-manager/icon.svg
 tagline: Search TMDb, TVMaze, MusicBrainz & iTunes, edit NFOs, and rename media in place
 description: >-
@@ -11,7 +11,7 @@ description: >-
   Archive, and iTunes with poster previews, writes Jellyfin .nfo files,
   renames folders in place, and includes a built-in /mcp endpoint.
 releaseNotes: >-
-  v1.0.1: Default media folder updated to /Home/Downloads to match DiscVault and Jellyfin.
+  v1.1.0: Added Auto-Organize Drop Folder (/Home/Drop -> /Home/Media) with automatic Jellyfin refresh.
 developer: Liam Rusert
 website: https://github.com/qwer8qaz8/umbrel-metadata-manager
 dependencies: []

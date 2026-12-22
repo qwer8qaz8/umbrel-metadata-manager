@@ -11,9 +11,12 @@ services:
     restart: on-failure
     environment:
       - MEDIA_DIR=/media
+      - DROP_DIR=/drop
+      - AUTO_ORGANIZE=true
       - CONFIG_DIR=/data
       - DISCVAULT_URL=http://192.168.86.25:8383
       - JELLYFIN_URL=http://192.168.86.25:8096
     volumes:
       - ${APP_DATA_DIR}/data:/data
-      - ${UMBREL_ROOT}/home/Downloads:/media
+      - ${UMBREL_ROOT}/home/Media:/media
+      - ${UMBREL_ROOT}/home/Drop:/drop

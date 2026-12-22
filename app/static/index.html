@@ -38,6 +38,7 @@
       <div class="sub" id="statusLine">Loading library...</div>
     </div>
     <div class="actions">
+      <button class="sec" onclick="organizeDrop()">Organize Drop</button>
       <button class="sec" onclick="refreshJellyfin()">Refresh Jellyfin</button>
       <button class="sec" onclick="openSettings()">Settings</button>
       <button onclick="loadLibrary()">Rescan Folders</button>
@@ -86,6 +87,7 @@
       </div>
       <div style="display:grid;gap:10px;">
         <label>Media Directory <input id="sMediaDir" style="width:100%" /></label>
+        <label>Drop Folder <input id="sDropDir" style="width:100%" /></label>
         <label>DiscVault URL <input id="sDiscVault" style="width:100%" /></label>
         <label>Jellyfin URL <input id="sJellyfinUrl" style="width:100%" /></label>
         <label>Jellyfin API Key <input id="sJellyfinKey" type="password" placeholder="(leave blank to keep existing)" style="width:100%" /></label>
@@ -100,14 +102,23 @@ let items = [];
 let activeItem = null;
 
 async function loadLibrary() {
-  const [libRes, dvRes] = await Promise.all([
+  const [libRes, dvRes, dropRes] = await Promise.all([
     fetch('/api/library').then(r => r.json()),
-    fetch('/api/discvault').then(r => r.json()).catch(() => ({}))
+    fetch('/api/discvault').then(r => r.json()).catch(() => ({})),
+    fetch('/api/drop').then(r => r.json()).catch(() => ({}))
   ]);
   items = libRes.items || [];
   const dvText = dvRes.state ? ` • DiscVault: ${dvRes.state}${dvRes.disc_title ? ' (' + dvRes.disc_title + ')' : ''}` : '';
-  document.getElementById('statusLine').textContent = `${items.length} media folders in ${libRes.media_dir}${dvText}`;
+  const dropCount = (dropRes.pending || []).length;
+  const dropText = ` • Drop (${dropRes.drop_dir || '/drop'}): ${dropCount} pending`;
+  document.getElementById('statusLine').textContent = `${items.length} media folders in ${libRes.media_dir}${dropText}${dvText}`;
   renderLibrary();
+}
+
+async function organizeDrop() {
+  const res = await fetch('/api/drop/organize', {method: 'POST'}).then(r => r.json());
+  alert(`Organized ${res.moved || 0} item(s) into ${items.length >= 0 ? 'Media' : ''}.`);
+  loadLibrary();
 }
 
 function renderLibrary() {

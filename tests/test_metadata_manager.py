@@ -43,3 +43,23 @@ def test_scan_and_apply_rename(tmp_path: Path):
     renamed_dir = tmp_path / "Movies" / "Harry Potter (2001)"
     assert (renamed_dir / "movie.nfo").exists()
     assert (renamed_dir / "Harry Potter (2001).mkv").exists()
+
+
+def test_organize_drop_folder_unwraps_temp_and_moves(tmp_path: Path):
+    from app.organizer import organize_drop_folder
+
+    drop = tmp_path / "drop"
+    media = tmp_path / "media"
+    temp_hp = drop / "temp_hp" / "Harry Potter and the Philosopher's Stone (2001)"
+    temp_hp.mkdir(parents=True)
+    (temp_hp / "Harry Potter and the Philosopher's Stone (2001).mkv").write_bytes(b"video")
+    (temp_hp / "Harry Potter and the Philosopher's Stone (2001).en.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+
+    # Loose TV episode
+    (drop / "The.Office.S02E01.mkv").write_bytes(b"ep")
+
+    moves = organize_drop_folder(str(drop), str(media))
+    assert len(moves) == 2
+    assert (media / "Movies" / "Harry Potter and the Philosopher's Stone (2001)" / "Harry Potter and the Philosopher's Stone (2001).mkv").exists()
+    assert (media / "Movies" / "Harry Potter and the Philosopher's Stone (2001)" / "Harry Potter and the Philosopher's Stone (2001).en.srt").exists()
+    assert (media / "TV" / "The Office" / "Season 02" / "The.Office.S02E01.mkv").exists()

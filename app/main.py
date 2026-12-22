@@ -1,3 +1,6 @@
+import asyncio
+from collections import deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -5,11 +8,63 @@ import httpx
 
 from app.config import ConfigManager
 from app.library import apply_metadata, probe_streams, scan_library
+from app.organizer import organize_drop_folder, scan_drop_folder
 from app.providers import search_all
 
-app = FastAPI(title="Umbrel Metadata Manager", version="1.0.0")
 cfg_manager = ConfigManager()
 STATIC_DIR = Path(__file__).parent / "static"
+RECENT_MOVES: deque[dict] = deque(maxlen=50)
+
+
+async def _trigger_jellyfin_refresh(url: str, api_key: str) -> None:
+    if not url or not api_key:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            await client.post(
+                f"{url.rstrip('/')}/Library/Refresh",
+                headers={"Authorization": f'MediaBrowser Token="{api_key}"'},
+            )
+    except Exception:
+        pass
+
+
+async def _is_discvault_busy(url: str) -> bool:
+    if not url:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            r = await client.get(f"{url.rstrip('/')}/api/status")
+            state = (r.json() or {}).get("state", "")
+            return state in ("detecting", "ripping", "encoding", "syncing")
+    except Exception:
+        return False
+
+
+async def _drop_watcher_loop() -> None:
+    while True:
+        try:
+            s = cfg_manager.settings
+            if s.auto_organize and not await _is_discvault_busy(s.discvault_url):
+                moves = organize_drop_folder(s.drop_dir, s.media_dir)
+                if moves:
+                    RECENT_MOVES.extendleft(reversed(moves))
+                    await _trigger_jellyfin_refresh(s.jellyfin_url, s.jellyfin_api_key)
+        except Exception:
+            pass
+        await asyncio.sleep(15)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(_drop_watcher_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="Umbrel Metadata Manager", version="1.1.0", lifespan=lifespan)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -63,11 +118,34 @@ async def api_apply(payload: dict):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.get("/api/drop")
+async def api_drop_status():
+    s = cfg_manager.settings
+    return {
+        "drop_dir": s.drop_dir,
+        "auto_organize": s.auto_organize,
+        "pending": scan_drop_folder(s.drop_dir),
+        "recent_moves": list(RECENT_MOVES),
+    }
+
+
+@app.post("/api/drop/organize")
+async def api_drop_organize():
+    s = cfg_manager.settings
+    moves = organize_drop_folder(s.drop_dir, s.media_dir)
+    if moves:
+        RECENT_MOVES.extendleft(reversed(moves))
+        await _trigger_jellyfin_refresh(s.jellyfin_url, s.jellyfin_api_key)
+    return {"ok": True, "moved": len(moves), "moves": moves}
+
+
 @app.get("/api/settings")
 async def api_get_settings():
     s = cfg_manager.settings
     return {
         "media_dir": s.media_dir,
+        "drop_dir": s.drop_dir,
+        "auto_organize": s.auto_organize,
         "discvault_url": s.discvault_url,
         "jellyfin_url": s.jellyfin_url,
         "jellyfin_api_key_set": bool(s.jellyfin_api_key),
@@ -81,6 +159,8 @@ async def api_update_settings(payload: dict):
     return {
         "ok": True,
         "media_dir": s.media_dir,
+        "drop_dir": s.drop_dir,
+        "auto_organize": s.auto_organize,
         "discvault_url": s.discvault_url,
         "jellyfin_url": s.jellyfin_url,
     }
