@@ -35,32 +35,3 @@ jobs:
           tags: ghcr.io/${{ github.repository_owner }}/metadata-manager:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  sync-store:
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Metadata Manager
-        uses: actions/checkout@v4
-        with:
-          path: metadata-manager
-
-      - name: Checkout Central App Store
-        uses: actions/checkout@v4
-        with:
-          repository: qwer8qaz8/umbrel-app-store
-          token: ${{ secrets.APP_STORE_TOKEN }}
-          path: app-store
-
-      - name: Sync qwer-metadata-manager manifests
-        run: |
-          mkdir -p app-store/qwer-metadata-manager
-          cp -r metadata-manager/qwer-metadata-manager/* app-store/qwer-metadata-manager/
-          cd app-store
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add qwer-metadata-manager
-          if ! git diff --cached --quiet; then
-            git commit -m "Auto-sync qwer-metadata-manager after image publish"
-            git push
-          fi
